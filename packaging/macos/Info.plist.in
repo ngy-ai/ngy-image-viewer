@@ -20,7 +20,7 @@
   <key>CFBundleVersion</key>             <string>@VERSION@</string>
   <key>CFBundleIconFile</key>            <string>icon.icns</string>
   <key>LSApplicationCategoryType</key>   <string>public.app-category.graphics-design</string>
-  <!-- gpui-kit 0.6 要求 macOS 15 或更高；写进 plist 是为了让系统在不满足时
+  <!-- gpui-kit 1.0 要求 macOS 15 或更高；写进 plist 是为了让系统在不满足时
        直接说「需要更新系统」，而不是启动到一半崩掉。 -->
   <key>LSMinimumSystemVersion</key>      <string>15.0</string>
   <key>NSHighResolutionCapable</key>     <true/>

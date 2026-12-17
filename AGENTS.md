@@ -125,7 +125,7 @@ main.rs  →  app.rs  →  ui/  →  render/  →  model/  →  decode/
 - 视图持有的是**用户偏好**（`Preference::{System, Fixed(Polarity)}`），**不是**「当前是哪套皮肤」。
 - 当前皮肤由 `ImageViewerView::current_skin(window.appearance())` 每帧现算。
 - `window.appearance()` 是平台值：Windows 走 `ImmersiveColorSet` 消息 →
-  `gpui-pre-windows` 的 `handle_system_theme_changed` → `appearance_changed` → 窗口重绘。
+  `gpui_platform_windows` 的 `handle_system_theme_changed` → `appearance_changed` → 窗口重绘。
   因此**不需要** `observe_window_appearance` 订阅，也不需要任何状态副本。
 - 自己缓存一个「现在是深色」的布尔就会重演 `fullscreen` 那个缺陷（见下方 GPUI 事实清单）：
   自持的那份先于平台生效，随后打架，界面停在旧配色上直到用户碰一下鼠标。
@@ -142,7 +142,7 @@ main.rs  →  app.rs  →  ui/  →  render/  →  model/  →  decode/
 - **写永远在后台线程**（`view.rs::set_preference` 里 `std::thread::spawn`）：
   一次 `write` 是几毫秒，放渲染循环里就是几毫秒的卡顿。
 - 手动覆盖时还调用 `cx.set_window_appearance(...)` —— 只有 **macOS** 真的实现了它
-  （`App::set_window_appearance`，`gpui-pre-0.3.4/src/app.rs:1403`），Windows 是空实现。
+  （`App::set_window_appearance`，`gpui-0.3.0/src/app.rs`），Windows 是空实现。
   自绘配色不依赖它，调用只是为了平台侧那点外围（标题栏按钮、边框）对得上。
 
 `App::set_window_appearance` 的语义是**清除覆盖**用 `None`，不是「设成跟随系统的值」。
@@ -311,7 +311,7 @@ impl Display { /* 走 short_reason */ }
 
 ## 6. GPUI 事实清单（核实过源码，别凭记忆写）
 
-**本仓库的 `gpui` 不是 `gpui-0.2.2`。** `gpui-kit 0.6.1` 依赖的是 `gpui-pre 0.3.4`（`Cargo.toml` 里 package 重命名为 `gpui`）。查文档时注意这一点。
+**本仓库的 GPUI 是 `gpui-kit 1.0.0` 透传的 `gpui 0.3.0`。** 应用只依赖 `gpui-kit`，通过 `use gpui_kit::*;` 使用 GPUI（不直接依赖 `gpui` crate）。查文档时注意这一点，别把旧版 `gpui-pre 0.3.4` 或 `gpui 0.2.2` 的例子直接搬过来。
 
 写任何 GPUI 代码之前，请**先去 cargo registry 源码里确认签名**。以下几条是已经确认过的、最容易写错的：
 
@@ -319,13 +319,14 @@ impl Display { /* 走 short_reason */ }
 | --- | --- |
 | `Window::paint_image(bounds, image_bounds, corner_radii, data, frame_index, grayscale)` **只接受轴对齐矩形**，整个 crate 没有公开的仿射变换入口 | **旋转与翻转必须在像素层完成**（`decode/orientation.rs`）。这换来一个好处：屏幕所见与「另存为」导出逐像素一致 |
 | `RenderImage` 的缓冲区是 `image::Frame`（RGBA 布局）但 GPU 按 **BGRA** 解释，非预乘 | 上传前必须交换红蓝通道，否则人脸变蓝 |
-| `RenderImage` 构造后**不可变**，它的 `id: ImageId` 是 GPU 上传的**缓存键**（`gpui-pre-0.3.4/src/assets.rs`） | 想「往已有纹理里再加一帧」只能重建一张新的，而新 `id` 意味着整张重新上传。多页文档因此**每页一张单帧纹理**（`Textures::Pages`），不是一张多帧纹理 |
-| `RenderImage::as_bytes(i)` / `size(i)` 对越界帧号返回 `None` / 默认值，**不 panic**；`paint_image` 对越界帧号也不 panic（帧数为 0 时直接 return） | 先前那条「`frame_index` 必须先 `min(frame_count - 1)` 夹一次，否则换图时整界面 panic」**经核实不成立**，那句兜底已经删掉：在翻页场景里夹帧就是「你要第 5 页、我给你第 3 页」。取不到纹理就不要画，让占位层去说明 |
+| `RenderImage` 构造后**不可变**，它的 `id: ImageId` 是 GPU 上传的**缓存键**（`gpui-0.3.0/src/assets.rs`） | 想「往已有纹理里再加一帧」只能重建一张新的，而新 `id` 意味着整张重新上传。多页文档因此**每页一张单帧纹理**（`Textures::Pages`），不是一张多帧纹理 |
+| `RenderImage::as_bytes(i)` / `size(i)` 对越界帧号返回 `None` / 默认值，**不 panic**；但 `paint_image` 在越界帧号上会 `expect` panic（`gpui-0.3.0/src/window.rs`） | 仍然**不要**把帧号夹到最后一帧 —— 在翻页场景里夹帧就是「你要第 5 页、我给你第 3 页」。调用 `paint_image` 之前必须先经 `Surface::texture` 确认这张纹理与帧号都有效；取不到就不画，让占位层去说明 |
 | `image_bounds` 是「整张图在窗口里的矩形」，GPUI 用 `bounds ∩ image_bounds` 反算纹理子区域 | 画整张图时两个参数传**同一个**矩形；传「已裁剪过」的矩形会让纹理坐标映射出错 |
 | `Pixels` 的字段是私有的 | 用 `f32::from(pixels)`，不能 `.0` |
 | `canvas(prepaint, paint)` 的 `prepaint` 是唯一能拿到画布真实尺寸的地方，且它是 `'static` 闭包 | 尺寸要靠共享槽位（`render/viewport.rs` 的 `ViewportSlot`）回传给视图 |
 | `cx.observe_window_bounds(&self, window, callback)` 需要 `&mut Window` | **没法在 `new(cx)` 里订阅**。窗口缩放已经由画布的 `prepaint` 覆盖，不需要额外订阅 |
-| 窗口第一层必须是 `Root` | `app.rs` 里 `cx.new(|cx| Root::new(view, window, cx))` |
+| 窗口第一层必须是 `Root`，但应用不再手动构造它 | `gpui-kit 1.0` 的 `gpui_kit::open_window(options, cx, build)` 会把 `build` 返回的内容视图自动包进 `Root`；`build` 返回应用内容视图，不要再包一层 `Root` |
+| 窗口创建在 1.0 是异步的：`gpui_kit::open_window` / `App::open_window` 返回 `Task<Result<…>>` | 必须保留这个 Task（`.detach_and_log_err(cx)`，或 `cx.spawn` 等待结果），丢掉未完成的 Task 会取消建窗请求 —— 表现为程序起来后没有窗口。建窗失败要走日志与 trace，不能静默 |
 | `MouseDownEvent.click_count` 已经处理了双击间隔与位移容差 | 双击判定用它，**不要**自己数时间 |
 | 滚轮 `ScrollDelta` 的正值 = 向下滚 | 正值 = 缩小，负值 = 放大。改方向只改 `input/handlers.rs` 一处，并同步改测试 |
 | `on_drop::<T>` 配合平台的 `FileDropEvent` 转换，系统拖入的文件以 `ExternalPaths` 为载荷 | 写法是 `.on_drop(cx.listener(\|this, paths: &ExternalPaths, _window, cx\| ...))` |
@@ -333,7 +334,7 @@ impl Display { /* 走 short_reason */ }
 | WIC：`CopyPixels` 的目标格式用 `GUID_WICPixelFormat32bppBGRA` | 所有 WIC 编解码器都必须支持它；`32bppRGBA` 不一定 |
 | `flex_1()` **只在 flex 容器里生效** | 排版树的中间层若忘了 `.flex()`，子元素的 `flex_1()` 会静默失效、高度塌成 0。画布是绝对定位的，不占空间，于是整块画布变成「宽 × 0」——而 `paint_image` 在可见区域为空时返回 `Ok(())`，**不报任何错**，表现为「界面全黑、控制台寂静」。改 `ui/view.rs` 的窗口骨架时，每一层都要问一句「这层有没有声明 flex 容器」 |
 | `paint_image` 在可见区域为空时返回 `Ok(())` | 不能用返回值判断「有没有画出来」。需要判定时自己算 `bounds.intersect(&image_bounds)`（见 `render/viewport.rs`） |
-| `Window::is_fullscreen()` 是只读查询；切换只有 `toggle_fullscreen()`，没有 set 版本 | 界面是否隐藏必须**每帧读平台值**，不要在切换的那一刻自己翻一个布尔：Windows 的 `toggle_fullscreen` 走 `executor.spawn` 异步投递（`gpui-pre-windows`），自持的那份会先于平台生效，随后两者打架 —— 界面「先藏起来再亮回来」 |
+| `Window::is_fullscreen()` 是只读查询；切换只有 `toggle_fullscreen()`，没有 set 版本 | 界面是否隐藏必须**每帧读平台值**，不要在切换的那一刻自己翻一个布尔：Windows 的 `toggle_fullscreen` 走 `executor.spawn` 异步投递（`gpui_platform_windows`），自持的那份会先于平台生效，随后两者打架 —— 界面「先藏起来再亮回来」 |
 | `gpui_kit::*` 在 `test-support` 下含 GPUI 自己的 `test` 宏 | 测试模块里写 `use super::*` 会遮蔽内置 `#[test]`，报的是 `recursion limit reached while expanding \`#[test]\``，看不出根因（`gpui-kit` 的 lib.rs 里对此有明确说明）。测试模块按需显式导入，别 glob |
 | `window.request_animation_frame()` 只请求**下一帧** | 任何「等平台状态翻面再重绘」的逻辑（如全屏切换）都必须自己跨若干帧重复请求，只请求一次会停在旧样子上，直到用户碰一下鼠标才变 |
 | 绘制闭包能拿到 `window.scale_factor()` 与画布真实尺寸，`new()` / `accept()` 两样都拿不到 | 「打开图片时的初始缩放」这类要同时看两者才能定的状态，让绘制层**就地求值**（`ViewTransform::fitted` / `initial`）就够，不必等视图下一帧 —— 但两处必须调用**同一个纯函数**，各写一份的结果是第一帧与落定后的画面不一致，表现为一次莫名其妙的跳变。`ZoomMode::Pending` 就是为这段空档存在的：它不是缩放模式，而是「还没定」 |
@@ -352,7 +353,8 @@ impl Display { /* 走 short_reason */ }
 | --- | --- |
 | **构建很慢** | release 开了 `lto = "fat"` + `codegen-units = 1`，改动本项目代码后重建约 3–6 分钟。这是为启动速度付的代价，不要"优化"掉 |
 | `image` 关掉了默认特性 | 默认特性里的 `avif` 只是**编码**能力（ravif → rav1e）。不要为了 AVIF 打开它 —— 解码仍然需要 dav1d（C 库） |
-| `resvg` 固定在 0.46 | 刻意与 gpui 自己依赖的那一份对齐，否则会同时编进两份 resvg/usvg/svgtypes |
+| `resvg` 固定在 0.49 | 刻意与 gpui 0.3.0 自己依赖的那一份对齐，否则会同时编进两份 resvg/usvg/tiny-skia |
+| `gpui-kit` 关掉了 `component` 特性 | 界面全部由 GPUI 基础元素自绘，没有使用 `gpui-component` 控件库。1.0 的 `gpui-component::init` 会做主题与字体探测，实测让启动关键路径多花约 260 ms。要引入组件库时再打开它，并把 `gpui-component` 加回 `[profile.dev.package]` |
 | **不要**单独依赖 `usvg` | 用 `resvg::usvg`（它的 re-export）。两个 crate 的版本因此永远一致 |
 | **不要**引入 `rav1d` | 它的默认特性需要 NASM 汇编器；而且我们已经决定 AVIF 走系统原生解码 |
 | **不要**引入 `zenavif` | AGPL-3.0，与 Apache-2.0 不兼容 |

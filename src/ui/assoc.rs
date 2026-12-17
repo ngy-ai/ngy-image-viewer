@@ -34,8 +34,8 @@ use crate::ui::view::ImageViewerView;
 
 /// 一行放几个格式。
 ///
-/// 手工分批而不是让容器自动换行：gpui-pre 这一版没有 `flex_wrap`，
-/// 而 58 个格式排成一行会直接冲出窗口。
+/// 手工按 6 个一行分批：固定列数让 58 个格式排成整齐网格，
+/// 不依赖容器的自动换行 —— 窗口变窄时自动换行会让列数漂移，网格对不齐。
 const COLUMNS: usize = 6;
 
 const CHIP_WIDTH: f32 = 74.0;

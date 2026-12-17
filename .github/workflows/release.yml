@@ -101,7 +101,7 @@ jobs:
       # 少一个 -dev 包，报错点离真正的原因很远（一句 `undefined reference`，
       # 或者 pkg-config 的 `Package X was not found`）。
       #   cmake                ← openjpeg-sys 要自己编 C 源码（JPEG 2000 后端）
-      #   libfontconfig1-dev   ← zed-font-kit（经 gpui-pre-wgpu 的 font-kit 特性）
+      #   libfontconfig1-dev   ← zed-font-kit（经 gpui_renderer_wgpu 的 font-kit 特性）
       #   libfreetype-dev      ← 同上
       #   libwayland-dev       ← gpui 的 wayland 后端开了 client_system，会真的链接它
       #   libxkbcommon-dev     ← xkbcommon 的 `#[link(name = "xkbcommon")]`
@@ -410,7 +410,7 @@ jobs:
 
           ### 系统要求
 
-          - macOS **15 或更高**（gpui-kit 0.6 的要求）
+          - macOS **15 或更高**（gpui-kit 1.0 的要求）
           - Linux 需要图形环境（X11 或 Wayland）与 Vulkan / OpenGL 驱动
           - HEIC / AVIF：Windows 走系统 WIC（缺「HEIF 图像扩展」时会给出安装指引）；
             macOS / Linux **尚未接入**，会返回一条明确的提示而不是静默失败

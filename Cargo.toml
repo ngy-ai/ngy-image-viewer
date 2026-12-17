@@ -19,7 +19,16 @@ winresource = "0.1"
 
 [dependencies]
 # UI / 渲染：基于 Zed GPUI 的综合性桌面框架（Apache-2.0）
-gpui-kit = "0.6"
+# 只启用 GPUI 核心 + 资源包：本项目的界面全部是自绘的，没有使用
+# `gpui-component` 的控件库；1.0 的 `component` 初始化会做主题与字体探测，
+# 实测让启动关键路径多花约 260 ms，所以关掉它。
+# （`gpui-pre` 是 gpui-kit 对上游 GPUI 后端的特性名，不是旧版依赖名。）
+gpui-kit = { version = "1.0", default-features = false, features = [
+    "gpui-pre",
+    "assets",
+    "x11",
+    "web-threads",
+] }
 anyhow = "1.0"
 
 # 栅格图像解码：PNG/JPEG/GIF/BMP/WebP/TIFF/ICO/PNM/TGA/DDS/HDR/EXR/QOI 等。
@@ -61,7 +70,7 @@ jxl-oxide = "0.12"
 #
 # 只依赖 `resvg` 而不单独依赖 `usvg`：resvg 会 re-export 它所用的 usvg，
 # 这样两个 crate 的版本永远一致，不会出现「解析用 A 版、光栅化用 B 版」的隐性错配。
-resvg = { version = "0.46", default-features = false, features = [
+resvg = { version = "0.49", default-features = false, features = [
     "text",
     "system-fonts",
     "raster-images",
@@ -143,11 +152,10 @@ strip = true
 [profile.dev.package]
 gpui-kit = { opt-level = 3 }
 gpui-kit-assets = { opt-level = 3 }
-gpui-component = { opt-level = 3 }
 gpui-base = { opt-level = 3 }
-gpui-pre = { opt-level = 3 }
+gpui = { opt-level = 3 }
 gpui-pre-macros = { opt-level = 3 }
-gpui-pre-platform = { opt-level = 3 }
-rustybuzz = { opt-level = 3 }
+gpui_platform = { opt-level = 3 }
+harfrust = { opt-level = 3 }
 taffy = { opt-level = 3 }
 ttf-parser = { opt-level = 3 }

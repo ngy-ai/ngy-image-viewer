@@ -87,7 +87,7 @@ const TOAST_LIFETIME_MS: u64 = 2000;
 
 /// 全屏切换后，最多再持续请求几帧。
 ///
-/// Windows 上 `toggle_fullscreen` 是**异步投递**的（`gpui-pre-windows` 里走
+/// Windows 上 `toggle_fullscreen` 是**异步投递**的（`gpui_platform_windows` 里走
 /// `executor.spawn`），平台的全屏标志不会在调用的当下翻面。界面完全由那个标志
 /// 驱动，所以这段时间必须保持重绘，否则切换会停在旧样子上 —— 直到用户碰一下
 /// 鼠标触发重绘才突然变，表现为「按了 F11 但界面过了一会儿才动」。
@@ -1626,7 +1626,7 @@ impl ImageViewerView {
     // ---- 交互 ----
 
     /// 滚轮缩放：以光标为锚点。
-    fn on_scroll(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
+    fn on_scroll(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
         let factor = match event.delta {
             ScrollDelta::Lines(point) => zoom_factor_from_lines(point.y),
             ScrollDelta::Pixels(point) => zoom_factor_from_pixels(f32::from(point.y)),
@@ -1973,7 +1973,7 @@ impl ImageViewerView {
             .flex_col()
             .flex_1()
             .relative()
-            .on_scroll_wheel(cx.listener(|this, event, _window, cx| {
+            .on_scroll(cx.listener(|this, event, _window, cx| {
                 this.on_scroll(event, cx)
             }))
             .on_mouse_down(

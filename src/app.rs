@@ -4,7 +4,8 @@
 //!
 //! 1. `application().with_assets(...)` 构建应用；
 //! 2. `app.run` 闭包中**尽早**调用 `gpui_kit::init(cx)`；
-//! 3. 窗口的第一层必须是 `Root` 包裹；
+//! 3. 窗口的第一层必须是 `Root` 包裹 —— 1.0 里由 `gpui_kit::open_window` 自动完成，
+//!    应用只返回内容视图，不要再手动包一层；
 //! 4. 视图若要弹系统级浮层，需要在 `render` 末尾追加 `Root` 的对应层。
 //!
 //! # 启动时序（本项目的核心机制）
@@ -23,7 +24,6 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::component::*;
 use gpui_kit::*;
 
 use crate::decode::DecodeLimits;
@@ -208,40 +208,55 @@ pub fn run(options: AppOptions, mut task: Option<OpenTask>) -> anyhow::Result<()
         );
         cx.set_window_appearance(platform_appearance);
 
-        let view = cx.new(|cx| {
-            // 「启动就带图」= 文件管理器双击那条路径。它决定的是**界面形态**：
-            // 带图启动时界面收起菜单与状态栏（详见 `ImageViewerView::immersive`），
-            // 而通过菜单 / 按钮 / 拖入打开的图片不动界面形态。
-            let mut view = ImageViewerView::new(cx, options.path.is_some());
-            view.set_loaded_preference(preference);
-            match prefetched {
-                Some(outcome) => view.apply(outcome),
-                // 还没有结果：把任务交给视图，它会在每次渲染前轮询一次。
-                None => {
-                    if let Some(path) = options.path.as_ref() {
-                        if let Some(task) = task.take() {
+        // 窗口选项要在 `App` 上查主显示器（最大化的「还原尺寸」取自它），
+        // 所以构造推迟到这里，而不是在 `window_options()` 里凭空造一个尺寸。
+        //
+        // 1.0 的 `open_window` 是异步的：调用只把建窗任务挂到前台执行器，窗口真正
+        // 创建、Root 包裹与首次绘制都在 Task 里完成。必须把 Task 留在执行器上，
+        // 否则请求会被取消 —— 表现为程序起来后什么都没有。
+        let has_path = options.path.is_some();
+        let opened = gpui_kit::open_window(window_options(cx), cx, move |_window, cx| {
+            cx.new(|cx| {
+                // 「启动就带图」= 文件管理器双击那条路径。它决定的是**界面形态**：
+                // 带图启动时界面收起菜单与状态栏（详见 `ImageViewerView::immersive`），
+                // 而通过菜单 / 按钮 / 拖入打开的图片不动界面形态。
+                let mut view = ImageViewerView::new(cx, has_path);
+                view.set_loaded_preference(preference);
+                match prefetched {
+                    Some(outcome) => view.apply(outcome),
+                    // 还没有结果：把任务交给视图，它会在每次渲染前轮询一次。
+                    None => {
+                        if let Some(path) = options.path.as_ref()
+                            && let Some(task) = task.take()
+                        {
                             view.attach_task(path, task);
                         }
                     }
                 }
+                // `gpui_kit::open_window` 会替应用包一层 Root（首次绘制的第一层），
+                // 这里只返回窗口内容视图。
+                view
+            })
+        });
+
+        // 建窗失败不能静默：留着这个 Task 并等它给出结果，成功时打点、失败时
+        // 同时写日志与 trace —— 否则「窗口没出来」在无控制台的发布版里是一条死讯。
+        cx.spawn(async move |cx| match opened.await {
+            Ok((_window, _view)) => {
+                perf::mark("window_opened");
+                trace::step("app", "窗口已创建，进入渲染循环");
             }
-            view
-        });
-
-        // 窗口选项要在 `App` 上查主显示器（最大化的「还原尺寸」取自它），
-        // 所以构造推迟到这里，而不是在 `window_options()` 里凭空造一个尺寸。
-        let window = cx.open_window(window_options(cx), |window, cx| {
-            // 约定：每个窗口的第一层必须是 Root。
-            cx.new(|cx| Root::new(view.clone(), window, cx))
-        });
-        perf::mark("window_opened");
-
-        let Ok(_window) = window else {
-            perf::log_always("[fatal] 创建窗口失败，应用退出");
-            trace::fail("app", "创建窗口失败，应用退出（界面上什么都看不到）");
-            return;
-        };
-        trace::step("app", "窗口已创建，进入渲染循环");
+            Err(error) => {
+                perf::log_always(&format!("[fatal] 创建窗口失败，应用退出：{error:#}"));
+                trace::fail(
+                    "app",
+                    format!("创建窗口失败，应用退出（界面上什么都看不到）：{error:#}"),
+                );
+                // 建窗失败时没有窗口可关；不主动退出的话平台事件循环会空转。
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
 
         // 这里刻意**没有**「等解码完成」的轮询循环。
         //
